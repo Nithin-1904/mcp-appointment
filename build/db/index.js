@@ -40,10 +40,12 @@ exports.db = exports.conn = void 0;
 const postgres_js_1 = require("drizzle-orm/postgres-js");
 const postgres_1 = __importDefault(require("postgres"));
 const schema = __importStar(require("./schema/schema"));
+require("dotenv/config");
 /**
  * Cache the database connection in development. This avoids creating a new connection on every HMR
  * update.
  */
-const globalForDb = globalThis;
-exports.conn = (0, postgres_1.default)(process.env.DATABASE_URL ?? "");
-exports.db = (0, postgres_js_1.drizzle)(exports.conn, { schema, logger: true });
+// Provide a default database URL if not set in environment
+const DATABASE_URL = process.env.DATABASE_URL || "postgresql://postgres:test@localhost:5432/mcp";
+exports.conn = (0, postgres_1.default)(DATABASE_URL);
+exports.db = (0, postgres_js_1.drizzle)(exports.conn, { schema, logger: false });

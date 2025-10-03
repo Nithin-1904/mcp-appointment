@@ -10,7 +10,9 @@
     "test": "echo \"Error: no test specified\" && exit 1",
     "build": "tsc && chmod 755 build/index.js",
     "run": "tsc src/index.ts",
-    "db:push": "npx drizzle-kit push"
+    "db:push": "npx drizzle-kit push",
+    "setup": "node setup-db.js",
+    "dev": "tsx src/index.ts"
   },
   "keywords": [],
   "author": "",

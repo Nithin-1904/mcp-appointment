@@ -25,16 +25,15 @@ server.tool(
   async ({ name, department, location }) => {
     try {
       const filters = [];
-      if (name) filters.push(ilike(doctor.name, name));
+      if (name) filters.push(ilike(doctor.name, `%${name}%`));
       if (department) filters.push(eq(doctor.department, department));
       if (location) filters.push(eq(doctor.location, location));
 
-      const doctors = await db
-        .select()
-        .from(doctor)
-        .where(and(...filters));
+      const whereQuery = filters.length > 0 ? and(...filters) : undefined;
 
-      if (!doctors) {
+      const data = await db.select().from(doctor).where(whereQuery);
+
+      if (data.length === 0) {
         return {
           content: [
             {
@@ -49,17 +48,21 @@ server.tool(
         content: [
           {
             type: "text",
-            text: JSON.stringify(doctor, null, 2),
+            text: JSON.stringify(data, null, 2),
           },
         ],
       };
     } catch (error) {
-      console.error("Error searching doctors:", error);
+      // Log errors to stderr to avoid interfering with MCP protocol
+      process.stderr.write(`Error searching doctors: ${error}\n`);
+      
+      // Return a more detailed error message for debugging
+      const errorMessage = error instanceof Error ? error.message : String(error);
       return {
         content: [
           {
             type: "text",
-            text: "An error occurred while searching for doctors. Please try again.",
+            text: `Database error: ${errorMessage}. Please check your database connection and configuration.`,
           },
         ],
       };
@@ -100,12 +103,16 @@ server.tool(
         ],
       };
     } catch (error) {
-      console.error("Error inserting patient:", error);
+      // Log errors to stderr to avoid interfering with MCP protocol
+      process.stderr.write(`Error inserting patient: ${error}\n`);
+      
+      // Return a more detailed error message for debugging
+      const errorMessage = error instanceof Error ? error.message : String(error);
       return {
         content: [
           {
             type: "text",
-            text: "An error occurred while inserting the patient. Please try again.",
+            text: `Database error: ${errorMessage}. Please check your database connection and configuration.`,
           },
         ],
       };
@@ -116,10 +123,11 @@ server.tool(
 async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  console.error("Appointment MCP Server running!!!!!");
+  // MCP server is now running and ready to handle requests
 }
 
 main().catch((error) => {
-  console.error("Fatal error in main():", error);
+  // Log fatal errors to stderr only
+  process.stderr.write(`Fatal error in main(): ${error}\n`);
   process.exit(1);
 });

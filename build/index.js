@@ -26,16 +26,14 @@ exports.server.tool("search_doctors", "Search Doctors by Name, Department, Locat
     try {
         const filters = [];
         if (name)
-            filters.push((0, drizzle_orm_1.ilike)(schema_1.doctor.name, name));
+            filters.push((0, drizzle_orm_1.ilike)(schema_1.doctor.name, `%${name}%`));
         if (department)
             filters.push((0, drizzle_orm_1.eq)(schema_1.doctor.department, department));
         if (location)
             filters.push((0, drizzle_orm_1.eq)(schema_1.doctor.location, location));
-        const doctors = await db_1.db
-            .select()
-            .from(schema_1.doctor)
-            .where((0, drizzle_orm_1.and)(...filters));
-        if (!doctors) {
+        const whereQuery = filters.length > 0 ? (0, drizzle_orm_1.and)(...filters) : undefined;
+        const data = await db_1.db.select().from(schema_1.doctor).where(whereQuery);
+        if (data.length === 0) {
             return {
                 content: [
                     {
@@ -49,18 +47,21 @@ exports.server.tool("search_doctors", "Search Doctors by Name, Department, Locat
             content: [
                 {
                     type: "text",
-                    text: JSON.stringify(schema_1.doctor),
+                    text: JSON.stringify(data, null, 2),
                 },
             ],
         };
     }
     catch (error) {
-        console.error("Error searching doctors:", error);
+        // Log errors to stderr to avoid interfering with MCP protocol
+        process.stderr.write(`Error searching doctors: ${error}\n`);
+        // Return a more detailed error message for debugging
+        const errorMessage = error instanceof Error ? error.message : String(error);
         return {
             content: [
                 {
                     type: "text",
-                    text: "An error occurred while searching for doctors. Please try again.",
+                    text: `Database error: ${errorMessage}. Please check your database connection and configuration.`,
                 },
             ],
         };
@@ -95,12 +96,15 @@ exports.server.tool("insert_patient", "Insert Patient by Name, Department, Locat
         };
     }
     catch (error) {
-        console.error("Error inserting patient:", error);
+        // Log errors to stderr to avoid interfering with MCP protocol
+        process.stderr.write(`Error inserting patient: ${error}\n`);
+        // Return a more detailed error message for debugging
+        const errorMessage = error instanceof Error ? error.message : String(error);
         return {
             content: [
                 {
                     type: "text",
-                    text: "An error occurred while inserting the patient. Please try again.",
+                    text: `Database error: ${errorMessage}. Please check your database connection and configuration.`,
                 },
             ],
         };
@@ -109,9 +113,10 @@ exports.server.tool("insert_patient", "Insert Patient by Name, Department, Locat
 async function main() {
     const transport = new stdio_js_1.StdioServerTransport();
     await exports.server.connect(transport);
-    console.error("Appointment MCP Server running!!!!!");
+    // MCP server is now running and ready to handle requests
 }
 main().catch((error) => {
-    console.error("Fatal error in main():", error);
+    // Log fatal errors to stderr only
+    process.stderr.write(`Fatal error in main(): ${error}\n`);
     process.exit(1);
 });
