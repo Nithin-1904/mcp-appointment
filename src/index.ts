@@ -1,8 +1,9 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import z from "zod";
-import { Doctor, Patient } from "./server/db";
-import mongoose from "mongoose";
+import { doctor, patient } from "./db/schema/schema";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { db } from "./db";
+import { and, eq, ilike, or } from "drizzle-orm";
 
 export const server = new McpServer({
   name: "AppointmentBooking",
@@ -17,31 +18,55 @@ server.tool(
   "search_doctors",
   "Search Doctors by Name, Department, Location",
   {
-    query: z.string().optional(),
+    name: z.string().optional(),
     department: z.string().optional(),
     location: z.string().optional(),
   },
-  async ({ query, department, location }) => {
-    await mongoose.connect(`${process.env.MONGO_URI}/celerihealth`);
-    const filters: any = {};
-    if (query) filters.name = { $regex: query, $options: "i" };
-    if (department) filters.department = department;
-    if (location) filters.location = location;
+  async ({ name, department, location }) => {
+    try {
+      const filters = [];
+      if (name) filters.push(ilike(doctor.name, `%${name}%`));
+      if (department) filters.push(eq(doctor.department, department));
+      if (location) filters.push(eq(doctor.location, location));
 
-    const doctors = await Doctor.find(filters);
+      const whereQuery = filters.length > 0 ? and(...filters) : undefined;
 
-    return {
-      content: [
-        {
-          type: "text",
-          text: `Found ${doctors.length} doctors matching your criteria.`,
-        },
-        {
-          type: "text",
-          text: JSON.stringify(doctors, null, 2),
-        },
-      ],
-    };
+      const data = await db.select().from(doctor).where(whereQuery);
+
+      if (data.length === 0) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: "No doctors found matching the specified criteria.",
+            },
+          ],
+        };
+      }
+
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(data, null, 2),
+          },
+        ],
+      };
+    } catch (error) {
+      // Log errors to stderr to avoid interfering with MCP protocol
+      process.stderr.write(`Error searching doctors: ${error}\n`);
+      
+      // Return a more detailed error message for debugging
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Database error: ${errorMessage}. Please check your database connection and configuration.`,
+          },
+        ],
+      };
+    }
   }
 );
 
@@ -53,82 +78,56 @@ server.tool(
     phoneNumber: z.string(),
     email: z.string(),
     age: z.number().min(0),
-    gender: z.enum(["Male", "Female", "Other"]),
+    gender: z.enum(["Male", "Female", "Others"]),
     visitType: z.enum(["OPD", "IPD"]),
   },
   async ({ name, phoneNumber, email, age, gender, visitType }) => {
-    await mongoose.connect(`${process.env.MONGO_URI}/celerihealth`);
+    try {
+      const randomId = "PAT_" + Math.floor(1000 + Math.random() * 9000);
+      const patients = await db.insert(patient).values({
+        id: randomId,
+        name: name,
+        phoneNumber: phoneNumber,
+        email: email,
+        age: age,
+        gender: gender,
+        visitType: visitType,
+      });
 
-    const doctors = await Patient.create({
-      name: name,
-      phoneNumber: phoneNumber,
-      email: email,
-      age: age,
-      gender: gender,
-      visitType: visitType,
-    });
-
-    return {
-      content: [
-        {
-          type: "text",
-          text: `Inserted patient doctors matching your criteria.`,
-        },
-        {
-          type: "text",
-          text: JSON.stringify(doctors, null, 2),
-        },
-      ],
-    };
-  }
-);
-
-server.tool(
-  "create_patient",
-  "Create New Patient",
-  {
-    name: z.string(),
-    phoneNumber: z.string(),
-    email: z.string().optional(),
-    age: z.number().optional(),
-    gender: z.enum(["Male", "Female", "Other"]),
-    visitType: z.enum(["OPD", "IPD"]),
-  },
-  async ({ name, phoneNumber, email, age, gender, visitType }) => {
-    await mongoose.connect(`${process.env.MONGO_URI}/celerihealth`);
-    const patient = new Patient({
-      name: name,
-      email: email,
-      age: age,
-      gender: gender,
-      phoneNumber: phoneNumber,
-      visitType: visitType,
-    });
-
-    const result = await patient.save();
-
-    return {
-      content: [
-        {
-          type: "text",
-          text: `Patient created successfully with ID: ${result._id}`,
-        },
-        {
-          type: "text",
-          text: JSON.stringify(result, null, 2),
-        },
-      ],
-    };
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Inserted patient matching your criteria.`,
+          },
+        ],
+      };
+    } catch (error) {
+      // Log errors to stderr to avoid interfering with MCP protocol
+      process.stderr.write(`Error inserting patient: ${error}\n`);
+      
+      // Return a more detailed error message for debugging
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Database error: ${errorMessage}. Please check your database connection and configuration.`,
+          },
+        ],
+      };
+    }
   }
 );
 
 async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  console.error("Appointment MCP Server running on stdio");
+  // MCP server is now running and ready to handle requests
 }
 
 main().catch((error) => {
-  console.error("Fatal error in main():", error);
+  // Log fatal errors to stderr only
+  process.stderr.write(`Fatal error in main(): ${error}\n`);
   process.exit(1);
 });
